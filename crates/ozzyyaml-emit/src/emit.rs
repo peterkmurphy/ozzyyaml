@@ -1,6 +1,6 @@
 //! Iterative `Value` writer (flow and block styles) with `Rc`-identity anchors.
 
-use crate::anchors::{Anchors, Visit};
+use crate::anchors::{AnchorNameStyle, Anchors, Visit};
 use crate::error::Result;
 use crate::options::{EmitOptions, EmitStyle};
 use crate::scalar::{double_quoted, format_float, format_string};
@@ -36,6 +36,9 @@ pub fn to_string_with_options(value: &Value, opts: &EmitOptions) -> Result<Strin
         },
         EmitStyle::Canonical => {
             // Canonical form always opens with a document start marker.
+            let mut writer = Writer {
+                anchors: Anchors::scan_with_names(value, AnchorNameStyle::IdNumeric),
+            };
             return Ok(format!("---\n{}\n", writer.canonical(value)));
         }
     };
@@ -69,7 +72,7 @@ pub fn dump_all_with_options(docs: &[Value], opts: &EmitOptions) -> Result<Strin
         for doc in docs {
             if opts.style == EmitStyle::Canonical {
                 let mut writer = Writer {
-                    anchors: Anchors::scan(doc),
+                    anchors: Anchors::scan_with_names(doc, AnchorNameStyle::IdNumeric),
                 };
                 out.push_str("---\n");
                 out.push_str(&writer.canonical(doc));
@@ -213,6 +216,7 @@ fn canonical_scalar(value: &Value) -> String {
         Value::Bool(false) => "!!bool \"false\"".into(),
         Value::Int(i) => format!("!!int \"{i}\""),
         Value::Float(f) => format!("!!float \"{}\"", format_float(*f)),
+        // Width-80 wrapping to match PyYAML is a follow-up; unwrapped is lossless.
         Value::String(s) => format!("!!str {}", double_quoted(s)),
         Value::Sequence(_) | Value::Mapping(_) => {
             unreachable!("collections use canonical_node")
@@ -225,140 +229,67 @@ impl Writer {
         self.flow_node(Node::Borrowed(value), false)
     }
 
-    /// YAML 1.2-style canonical presentation (explicit tags, flow, `?` keys).
+    /// YAML 1.2-style canonical presentation matching PyYAML's `canonical=True`
+    /// layout (explicit tags, multiline flow, `?`/`:` keys, trailing commas).
     fn canonical(&mut self, value: &Value) -> String {
-        self.canonical_node(Node::Borrowed(value))
+        let mut out = String::new();
+        self.write_canonical(&mut out, value, 0);
+        out
     }
 
-    fn canonical_node(&mut self, root: Node<'_>) -> String {
-        // Reuse the flow machine structure but with tagged scalars and `?` keys.
-        enum CanonFrame {
-            Seq {
-                prefix: String,
-                rest: Vec<Rc<Value>>,
-                parts: Vec<String>,
-            },
-            MapKey {
-                prefix: String,
-                rest: Vec<(Rc<Value>, Rc<Value>)>,
-                parts: Vec<String>,
-                waiting_value: Rc<Value>,
-            },
-            MapValue {
-                prefix: String,
-                rest: Vec<(Rc<Value>, Rc<Value>)>,
-                parts: Vec<String>,
-                pending_key: String,
-            },
+    fn write_canonical(&mut self, out: &mut String, value: &Value, indent: usize) {
+        let pad = "  ".repeat(indent);
+        let visit = self.anchors.visit(value);
+        match visit {
+            Visit::Alias(name) => {
+                out.push('*');
+                out.push_str(&name);
+                return;
+            }
+            Visit::Anchor(name) => {
+                write_anchor_decl(out, &name).expect("String write");
+                out.push(' ');
+            }
+            Visit::Plain => {}
         }
-
-        let mut stack: Vec<CanonFrame> = Vec::new();
-        let mut current = Some(root);
-        let mut finished: Option<String> = None;
-
-        loop {
-            if let Some(node) = current.take() {
-                let value = node.value();
-                let prefix = match self.anchors.visit(value) {
-                    Visit::Alias(name) => {
-                        finished = Some(alias(&name));
-                        continue;
-                    }
-                    Visit::Anchor(name) => format!("{} ", anchor_decl(&name)),
-                    Visit::Plain => String::new(),
-                };
-                match value {
-                    Value::Sequence(items) => {
-                        let mut rest: Vec<Rc<Value>> = items.borrow().iter().cloned().collect();
-                        if rest.is_empty() {
-                            finished = Some(format!("{prefix}!!seq []"));
-                            continue;
-                        }
-                        rest.reverse();
-                        let first = rest.pop().expect("non-empty");
-                        stack.push(CanonFrame::Seq {
-                            prefix: format!("{prefix}!!seq"),
-                            rest,
-                            parts: Vec::new(),
-                        });
-                        current = Some(Node::Owned(first));
-                    }
-                    Value::Mapping(entries) => {
-                        let mut rest: Vec<(Rc<Value>, Rc<Value>)> =
-                            entries.borrow().iter().cloned().collect();
-                        if rest.is_empty() {
-                            finished = Some(format!("{prefix}!!map {{}}"));
-                            continue;
-                        }
-                        rest.reverse();
-                        let (k, v) = rest.pop().expect("non-empty");
-                        stack.push(CanonFrame::MapKey {
-                            prefix: format!("{prefix}!!map"),
-                            rest,
-                            parts: Vec::new(),
-                            waiting_value: v,
-                        });
-                        current = Some(Node::Owned(k));
-                    }
-                    other => {
-                        finished = Some(format!("{prefix}{}", canonical_scalar(other)));
-                    }
+        match value {
+            Value::Sequence(items) => {
+                let items = items.borrow();
+                if items.is_empty() {
+                    out.push_str("!!seq []");
+                    return;
                 }
-                continue;
+                out.push_str("!!seq [\n");
+                for item in items.iter() {
+                    out.push_str(&pad);
+                    out.push_str("  ");
+                    self.write_canonical(out, item, indent + 1);
+                    out.push_str(",\n");
+                }
+                out.push_str(&pad);
+                out.push(']');
             }
-
-            let part = finished.take().expect("canonical machine invariant");
-            let Some(frame) = stack.pop() else {
-                return part;
-            };
-            match frame {
-                CanonFrame::Seq {
-                    prefix,
-                    mut rest,
-                    mut parts,
-                } => {
-                    parts.push(part);
-                    if let Some(next) = rest.pop() {
-                        stack.push(CanonFrame::Seq { prefix, rest, parts });
-                        current = Some(Node::Owned(next));
-                    } else {
-                        finished = Some(format!("{prefix} [{}]", parts.join(", ")));
-                    }
+            Value::Mapping(entries) => {
+                let entries = entries.borrow();
+                if entries.is_empty() {
+                    out.push_str("!!map {}");
+                    return;
                 }
-                CanonFrame::MapKey {
-                    prefix,
-                    rest,
-                    parts,
-                    waiting_value,
-                } => {
-                    stack.push(CanonFrame::MapValue {
-                        prefix,
-                        rest,
-                        parts,
-                        pending_key: part,
-                    });
-                    current = Some(Node::Owned(waiting_value));
+                out.push_str("!!map {\n");
+                for (k, v) in entries.iter() {
+                    out.push_str(&pad);
+                    out.push_str("  ? ");
+                    self.write_canonical(out, k, indent + 1);
+                    out.push('\n');
+                    out.push_str(&pad);
+                    out.push_str("  : ");
+                    self.write_canonical(out, v, indent + 1);
+                    out.push_str(",\n");
                 }
-                CanonFrame::MapValue {
-                    prefix,
-                    mut rest,
-                    mut parts,
-                    pending_key,
-                } => {
-                    parts.push(format!("? {pending_key}: {part}"));
-                    if let Some((k, v)) = rest.pop() {
-                        stack.push(CanonFrame::MapKey {
-                            prefix,
-                            rest,
-                            parts,
-                            waiting_value: v,
-                        });
-                        current = Some(Node::Owned(k));
-                    } else {
-                        finished = Some(format!("{prefix} {{{}}}", parts.join(", ")));
-                    }
-                }
+                out.push_str(&pad);
+                out.push('}');
             }
+            other => out.push_str(&canonical_scalar(other)),
         }
     }
 
