@@ -27,10 +27,6 @@
 #   PyYAML composes but disagrees with yaml-test-suite / YAML 1.2 events; ozzy
 #   matches the suite.
 #
-# emit-wrap
-#   Known emit gap: PyYAML wraps long double-quoted scalars at best_width 80.
-#   Tracked for a follow-up fix; not a schema divergence.
-#
 # emit-anchor-order
 #   Known emit gap: PyYAML assigns idNNN on the second pre-pass visit; ozzyyaml
 #   currently assigns on first emit. Tracked for a follow-up fix.
@@ -50,7 +46,6 @@
 6CK3  schema-local-tag  local !local and %TAG !e! verbatim !e!tag%21; PyYAML keeps tags, Core !!str
 6HB6  pyyaml-reject  tab inside block-scalar content line (libyaml rejects TAB as token start)
 6M2F  pyyaml-reject  explicit-key pair then value-only `: *a` (empty-key / compact form)
-6VJK  emit-wrap  PyYAML wraps long double-quoted scalars at best_width 80; ozzyyaml emits one line
 6WLZ  schema-local-tag  private !foo then global %TAG ! … !foo; PyYAML !<tag:…> / !foo, Core !!str
 7FWL  schema-local-tag  verbatim !<tag:yaml.org,2002:str> key and !<!bar> value; Core strips to !!str
 7Z25  pyyaml-reject  bare block mapping after `...` without new `---` (doc-start required by libyaml)
@@ -66,7 +61,6 @@ DBG4  pyyaml-reject  colon-leading plain scalars inside flow (`::vector`)
 DC7X  pyyaml-reject  trailing/embedded tabs after scalars (libyaml rejects TAB as token start)
 DK3J  pyyaml-reject  folded scalar whose `#` line is content, not comment (libyaml ends doc early)
 E76Z  emit-anchor-order  PyYAML assigns idNNN on second pre-pass visit; ozzyyaml assigns on first emit
-FBC9  emit-wrap  PyYAML wraps long double-quoted scalars at best_width 80; ozzyyaml emits one line
 FP8R  pyyaml-reject  folded scalar after `---` with no indent (libyaml ends doc early)
 FRK4  pyyaml-reject  flow mapping with empty key (`? foo :` / `: bar`)
 HS5T  pyyaml-reject  tab-indented plain line (libyaml rejects TAB as token start)

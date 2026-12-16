@@ -3,7 +3,7 @@
 use crate::anchors::{AnchorNameStyle, Anchors, Visit};
 use crate::error::Result;
 use crate::options::{EmitOptions, EmitStyle};
-use crate::scalar::{double_quoted, format_float, format_string};
+use crate::scalar::{double_quoted_canonical, format_float, format_string};
 use ozzyyaml::Value;
 use std::fmt::Write;
 use std::rc::Rc;
@@ -209,15 +209,23 @@ enum BlockStep<'a> {
     Continue(Node<'a>),
 }
 
-fn canonical_scalar(value: &Value) -> String {
+/// PyYAML's default `best_width` for double-quoted scalar wrapping.
+const CANONICAL_BEST_WIDTH: usize = 80;
+
+fn canonical_scalar(value: &Value, column: usize, indent: usize) -> String {
     match value {
         Value::Null => "!!null \"\"".into(),
         Value::Bool(true) => "!!bool \"true\"".into(),
         Value::Bool(false) => "!!bool \"false\"".into(),
         Value::Int(i) => format!("!!int \"{i}\""),
         Value::Float(f) => format!("!!float \"{}\"", format_float(*f)),
-        // Width-80 wrapping to match PyYAML is a follow-up; unwrapped is lossless.
-        Value::String(s) => format!("!!str {}", double_quoted(s)),
+        Value::String(s) => {
+            let quote_col = column + "!!str ".len();
+            format!(
+                "!!str {}",
+                double_quoted_canonical(s, quote_col, indent, CANONICAL_BEST_WIDTH)
+            )
+        }
         Value::Sequence(_) | Value::Mapping(_) => {
             unreachable!("collections use canonical_node")
         }
@@ -233,11 +241,19 @@ impl Writer {
     /// layout (explicit tags, multiline flow, `?`/`:` keys, trailing commas).
     fn canonical(&mut self, value: &Value) -> String {
         let mut out = String::new();
-        self.write_canonical(&mut out, value, 0);
+        self.write_canonical(&mut out, value, 0, 0);
         out
     }
 
-    fn write_canonical(&mut self, out: &mut String, value: &Value, indent: usize) {
+    /// `column` is where this node's text begins on the current line (for
+    /// PyYAML-compatible double-quoted wrapping at `CANONICAL_BEST_WIDTH`).
+    fn write_canonical(
+        &mut self,
+        out: &mut String,
+        value: &Value,
+        indent: usize,
+        mut column: usize,
+    ) {
         let pad = "  ".repeat(indent);
         let visit = self.anchors.visit(value);
         match visit {
@@ -247,8 +263,10 @@ impl Writer {
                 return;
             }
             Visit::Anchor(name) => {
+                let before = out.len();
                 write_anchor_decl(out, &name).expect("String write");
                 out.push(' ');
+                column += out.len() - before;
             }
             Visit::Plain => {}
         }
@@ -263,7 +281,7 @@ impl Writer {
                 for item in items.iter() {
                     out.push_str(&pad);
                     out.push_str("  ");
-                    self.write_canonical(out, item, indent + 1);
+                    self.write_canonical(out, item, indent + 1, pad.len() + 2);
                     out.push_str(",\n");
                 }
                 out.push_str(&pad);
@@ -279,17 +297,17 @@ impl Writer {
                 for (k, v) in entries.iter() {
                     out.push_str(&pad);
                     out.push_str("  ? ");
-                    self.write_canonical(out, k, indent + 1);
+                    self.write_canonical(out, k, indent + 1, pad.len() + 4);
                     out.push('\n');
                     out.push_str(&pad);
                     out.push_str("  : ");
-                    self.write_canonical(out, v, indent + 1);
+                    self.write_canonical(out, v, indent + 1, pad.len() + 4);
                     out.push_str(",\n");
                 }
                 out.push_str(&pad);
                 out.push('}');
             }
-            other => out.push_str(&canonical_scalar(other)),
+            other => out.push_str(&canonical_scalar(other, column, indent)),
         }
     }
 

@@ -89,7 +89,6 @@ def test_canonical_parity_vs_pyyaml():
         "schema-local-tag",  # local/verbatim tags → Core tags
         "pyyaml-reject",  # suite case PyYAML cannot compose; ozzyyaml can
         "pyyaml-compose",  # PyYAML compose ≠ suite/YAML 1.2; ozzy matches suite
-        "emit-wrap",  # known: width-80 double-quoted wrap (follow-up fix)
         "emit-anchor-order",  # known: PyYAML second-visit id order (follow-up fix)
         "native-load",  # ozzyyaml native load rejects (e.g. cyclic mapping key)
     }
