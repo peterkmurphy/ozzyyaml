@@ -85,39 +85,117 @@ fn needs_single_quotes(s: &str) -> bool {
     !matches!(ozzyyaml::from_str(s), Ok(Value::String(ref back)) if back == s)
 }
 
+fn escape_char(c: char) -> String {
+    match c {
+        '"' => "\\\"".into(),
+        '\\' => "\\\\".into(),
+        '\0' => "\\0".into(),
+        '\u{7}' => "\\a".into(),
+        '\u{8}' => "\\b".into(),
+        '\t' => "\\t".into(),
+        '\n' => "\\n".into(),
+        '\u{b}' => "\\v".into(),
+        '\u{c}' => "\\f".into(),
+        '\r' => "\\r".into(),
+        '\u{1b}' => "\\e".into(),
+        '\u{85}' => "\\N".into(),
+        '\u{a0}' => "\\_".into(),
+        '\u{2028}' => "\\L".into(),
+        '\u{2029}' => "\\P".into(),
+        c if is_special_char(c) => {
+            let n = c as u32;
+            if n <= 0xff {
+                format!("\\x{n:02x}")
+            } else if n <= 0xffff {
+                format!("\\u{n:04x}")
+            } else {
+                format!("\\U{n:08x}")
+            }
+        }
+        c => c.to_string(),
+    }
+}
+
+/// PyYAML's "break here" predicate for a character inside a double-quoted scalar.
+fn pyyaml_break_char(c: char) -> bool {
+    matches!(
+        c,
+        '"' | '\\' | '\u{85}' | '\u{2028}' | '\u{2029}' | '\u{feff}'
+    ) || !(('\u{20}'..='\u{7e}').contains(&c)
+        || ('\u{a0}'..='\u{d7ff}').contains(&c)
+        || ('\u{e000}'..='\u{fffd}').contains(&c))
+}
+
 /// Double-quoted form using the same escape set the parser accepts (§7.3.2).
 pub(crate) fn double_quoted(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\0' => out.push_str("\\0"),
-            '\u{7}' => out.push_str("\\a"),
-            '\u{8}' => out.push_str("\\b"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\u{b}' => out.push_str("\\v"),
-            '\u{c}' => out.push_str("\\f"),
-            '\r' => out.push_str("\\r"),
-            '\u{1b}' => out.push_str("\\e"),
-            '\u{85}' => out.push_str("\\N"),
-            '\u{a0}' => out.push_str("\\_"),
-            '\u{2028}' => out.push_str("\\L"),
-            '\u{2029}' => out.push_str("\\P"),
-            c if is_special_char(c) => {
-                let n = c as u32;
-                if n <= 0xff {
-                    out.push_str(&format!("\\x{n:02x}"));
-                } else if n <= 0xffff {
-                    out.push_str(&format!("\\u{n:04x}"));
-                } else {
-                    out.push_str(&format!("\\U{n:08x}"));
-                }
+        out.push_str(&escape_char(c));
+    }
+    out.push('"');
+    out
+}
+
+/// PyYAML `Emitter.write_double_quoted` with `best_width` line wrapping.
+///
+/// `column` is the column where the opening `"` sits; `indent` is the indent
+/// level (spaces = `2 * indent`) used for continuation lines.
+pub(crate) fn double_quoted_canonical(
+    s: &str,
+    mut column: usize,
+    indent: usize,
+    best_width: usize,
+) -> String {
+    // PyYAML continues wrapped double-quoted scalars at `indent + best_indent`
+    // (best_indent defaults to 2), even when the node itself sits at indent 0.
+    let indent_spaces = "  ".repeat(indent + 1);
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    column += 1;
+
+    let chars: Vec<char> = s.chars().collect();
+    let len = chars.len();
+    let mut start = 0usize;
+    let mut end = 0usize;
+    while end <= len {
+        let ch = chars.get(end).copied();
+        if ch.is_none() || ch.is_some_and(pyyaml_break_char) {
+            if start < end {
+                let data: String = chars[start..end].iter().collect();
+                column += end - start;
+                out.push_str(&data);
+                start = end;
             }
-            c => out.push(c),
+            if let Some(c) = ch {
+                let data = escape_char(c);
+                column += data.chars().count();
+                out.push_str(&data);
+                start = end + 1;
+            }
         }
+        // PyYAML: `0 < end < len(text)-1`
+        if end > 0
+            && len > 0
+            && end < len - 1
+            && (ch == Some(' ') || start >= end)
+            && column + end.saturating_sub(start) > best_width
+        {
+            if start < end {
+                let data: String = chars[start..end].iter().collect();
+                out.push_str(&data);
+                start = end;
+            }
+            out.push('\\');
+            out.push('\n');
+            out.push_str(&indent_spaces);
+            column = indent_spaces.len();
+            if start < len && chars[start] == ' ' {
+                out.push('\\');
+                column += 1;
+            }
+        }
+        end += 1;
     }
     out.push('"');
     out
@@ -154,5 +232,15 @@ mod tests {
         let yaml = format!("{}\n", format_string(s));
         let value = ozzyyaml::from_str(&yaml).expect("reparse");
         assert_eq!(value, Value::String(s.into()));
+    }
+
+    #[test]
+    fn canonical_double_quoted_wraps_like_pyyaml() {
+        let s = "Sammy Sosa completed another fine season with great stats.\n\n  63 Home Runs\n  0.288 Batting Average\n\nWhat a year!\n";
+        let out = double_quoted_canonical(s, 6, 0, 80);
+        assert!(
+            out.contains("\\\n  \\  0.288"),
+            "expected PyYAML-style wrap + indent, got {out:?}"
+        );
     }
 }
