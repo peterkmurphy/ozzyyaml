@@ -96,7 +96,12 @@ fn suite_canonical_reparse_invariant() {
         "yaml-test-suite submodule missing; run `git submodule update --init`"
     );
     let ids = valid_suite_ids(&root);
-    assert_eq!(ids.len(), 255, "expected 255 valid suite cases, got {}", ids.len());
+    assert_eq!(
+        ids.len(),
+        255,
+        "expected 255 valid suite cases, got {}",
+        ids.len()
+    );
 
     let mut compared = 0usize;
     let mut skipped_cycles = 0usize;
@@ -141,7 +146,9 @@ fn suite_canonical_reparse_invariant() {
                 .zip(back.iter())
                 .any(|(a, b)| !values_equal(a, b))
         {
-            failures.push(format!("{id}: value mismatch after canonical; emitted={emitted:?}"));
+            failures.push(format!(
+                "{id}: value mismatch after canonical; emitted={emitted:?}"
+            ));
             continue;
         }
         compared += 1;
