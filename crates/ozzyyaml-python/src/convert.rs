@@ -3,10 +3,13 @@
 use pyo3::exceptions::PyTypeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyList, PyString, PyTuple};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ozzyyaml::Value;
+
+use crate::frozen_map::{frozen_map_from_pair_objs, frozen_map_pairs, is_frozen_map};
+use crate::map_err;
 
 enum MapPhase {
     NeedKey,
@@ -193,25 +196,41 @@ enum HashJob {
     FinishPair,
 }
 
-/// Coerce list/dict mapping keys to nested tuples (hashable).
+/// Coerce list/dict mapping keys to hashable forms (tuples / [`FrozenMap`]).
 pub(crate) fn hashable_key_item<'py>(
     py: Python<'py>,
     obj: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
     let mut jobs = vec![HashJob::Convert(obj.clone().unbind())];
     let mut results: Vec<Py<PyAny>> = Vec::new();
+    // Object ids currently being converted (cycle detection).
+    let mut active: HashSet<usize> = HashSet::new();
+    let mut active_stack: Vec<Option<usize>> = Vec::new();
 
     while let Some(job) = jobs.pop() {
         match job {
             HashJob::Convert(obj) => {
                 let bound = obj.bind(py);
+                let id = bound.as_ptr() as usize;
                 if let Ok(list) = bound.cast::<PyList>() {
+                    if !active.insert(id) {
+                        return Err(map_err(
+                            "cycle detected while converting a mapping key to a hashable form",
+                        ));
+                    }
+                    active_stack.push(Some(id));
                     let n = list.len();
                     jobs.push(HashJob::FinishList { n });
                     for item in list.iter().rev() {
                         jobs.push(HashJob::Convert(item.unbind()));
                     }
                 } else if let Ok(dict) = bound.cast::<PyDict>() {
+                    if !active.insert(id) {
+                        return Err(map_err(
+                            "cycle detected while converting a mapping key to a hashable form",
+                        ));
+                    }
+                    active_stack.push(Some(id));
                     let n = dict.len();
                     jobs.push(HashJob::FinishDict { n });
                     let mut pairs: Vec<(Py<PyAny>, Py<PyAny>)> =
@@ -222,18 +241,35 @@ pub(crate) fn hashable_key_item<'py>(
                         jobs.push(HashJob::Convert(k));
                     }
                 } else {
+                    // Scalars, tuples, and FrozenMap are already hashable.
                     results.push(obj);
                 }
             }
             HashJob::FinishList { n } => {
+                if let Some(Some(id)) = active_stack.pop() {
+                    active.remove(&id);
+                }
                 let start = results.len() - n;
                 let items: Vec<Py<PyAny>> = results.drain(start..).collect();
                 results.push(PyTuple::new(py, items)?.into_any().unbind());
             }
             HashJob::FinishDict { n } => {
+                if let Some(Some(id)) = active_stack.pop() {
+                    active.remove(&id);
+                }
                 let start = results.len() - n;
-                let pairs: Vec<Py<PyAny>> = results.drain(start..).collect();
-                results.push(PyTuple::new(py, pairs)?.into_any().unbind());
+                let pair_tuples: Vec<Py<PyAny>> = results.drain(start..).collect();
+                let mut pairs = Vec::with_capacity(n);
+                for pt in pair_tuples {
+                    let tup = pt.bind(py).cast::<PyTuple>()?;
+                    if tup.len() != 2 {
+                        return Err(PyTypeError::new_err(
+                            "internal error: mapping key pair must be length 2",
+                        ));
+                    }
+                    pairs.push((tup.get_item(0)?.unbind(), tup.get_item(1)?.unbind()));
+                }
+                results.push(frozen_map_from_pair_objs(py, pairs)?);
             }
             HashJob::FinishPair => {
                 let v = results.pop().expect("pair value");
@@ -280,6 +316,15 @@ pub(crate) fn py_to_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
                     results.push(Value::Float(f));
                 } else if let Ok(s) = bound.extract::<String>() {
                     results.push(Value::String(s));
+                } else if is_frozen_map(bound) {
+                    // Before tuple/list: FrozenMap dumps as a YAML mapping.
+                    let pairs = frozen_map_pairs(bound)?;
+                    let n = pairs.len();
+                    jobs.push(FromPyJob::FinishMap { n });
+                    for (k, v) in pairs.into_iter().rev() {
+                        jobs.push(FromPyJob::Convert(v));
+                        jobs.push(FromPyJob::Convert(k));
+                    }
                 } else if let Ok(list) = bound.cast::<PyList>() {
                     let n = list.len();
                     jobs.push(FromPyJob::FinishSeq { n });

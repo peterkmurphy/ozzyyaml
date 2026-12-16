@@ -24,20 +24,21 @@ fn main() {
 }
 ```
 
-Prefer block style?
+Prefer block style, or canonical (explicit tags, `?` keys, leading `---`)?
 
 ```rust
 use ozzyyaml_emit::{to_string_with_options, EmitOptions, EmitStyle};
 
 let opts = EmitOptions {
-    style: EmitStyle::Block,
+    style: EmitStyle::Block, // or EmitStyle::Canonical
 };
 let yaml = to_string_with_options(&value, &opts).unwrap();
 ```
 
 Multi-document streams use `dump_all` / `dump_all_with_options`. Several
 documents each get a `---` marker (including the first). A single document
-matches `to_string` (no `---`). An empty slice yields an empty string.
+matches `to_string` (no `---` except under `EmitStyle::Canonical`, which
+always opens with `---`). An empty slice yields an empty string.
 
 ## How sharing is preserved
 
@@ -47,7 +48,7 @@ visits become aliases. That means a cycle round-trips without trying to print
 forever.
 
 Dumping is value-level: comments, original tags, and exact source layout are
-not preserved. One style (flow or block) applies to the whole dump.
+not preserved. One style (flow, block, or canonical) applies to the whole dump.
 
 ## In the wider stack
 

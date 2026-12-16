@@ -86,7 +86,7 @@ fn needs_single_quotes(s: &str) -> bool {
 }
 
 /// Double-quoted form using the same escape set the parser accepts (§7.3.2).
-fn double_quoted(s: &str) -> String {
+pub(crate) fn double_quoted(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

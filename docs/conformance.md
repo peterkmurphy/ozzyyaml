@@ -13,7 +13,7 @@ round-trip emit, with the caveats below.
 - Emit → load data round-trip for acyclic documents in the round-trip
   allowlist
 - Chapter 5 character classes: `c-printable` / `nb-char` / `nb-json`, reserved
-  `@`/`\`` plain starts, and `ns-uri-char` / `ns-tag-char` for tags
+  `@` and `` ` `` plain starts, and `ns-uri-char` / `ns-tag-char` for tags
 - Byte APIs (`from_slice` / `load_all_from_slice`): UTF-8, UTF-16LE/BE, and
   UTF-32LE/BE via BOM **and** §5.2 null-pattern detection. String APIs and
   emit remain UTF-8. Mid-document BOM is an error; BOM inside double-quoted
@@ -42,7 +42,9 @@ round-trip emit, with the caveats below.
 - **Shape / round-trip allowlists** remain separate
   (`suite_shape_allowlist.txt`, `suite_roundtrip_allowlist.txt`).
 - **Emit** does not preserve comments, tags as written, or source layout —
-  only `Value` data equality after dump→load.
+  only `Value` data equality after dump→load. `EmitStyle::Canonical` is a
+  tagged canonical *style* for consumers (for example isityaml’s dump pane),
+  not suite `out.yaml` presentation fidelity.
 - **Core only:** `yes` / `no` stay strings; no YAML 1.1 merge keys.
 - **Fuzzing:** `cargo-fuzz` targets for `parse_str` and compose/emit
   round-trip run bounded in CI and longer on a nightly schedule. See

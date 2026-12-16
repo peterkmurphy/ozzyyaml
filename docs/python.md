@@ -69,7 +69,8 @@ input is UTF-8; byte input uses the same §5.2 detection as Rust `from_slice`
 (BOM and null-pattern for UTF-8 / UTF-16 / UTF-32). Dump always emits UTF-8
 text.
 
-Supported dump styles are `"flow"` (default) and `"block"`.
+Supported dump styles are `"flow"` (default), `"block"`, and `"canonical"`
+(explicit Core tags, flow collections, `?` keys, and a leading `---`).
 
 Optional limit keyword arguments on `load` / `load_all` (and the Value
 variants below) map to the Rust `Limits` fields: `max_anchors`,
@@ -93,11 +94,12 @@ rather than becoming booleans. Known tags are strict: `!!int twelve` and
 `!!bool yes` raise `OzzyYamlError`.
 
 Shared aliases (including cycles) become one Python object referenced from
-several places (`a is b`). Collection **mapping keys** are coerced to hashable
-tuples so they can live in a `dict`: a sequence key becomes a `tuple` of
-items; a mapping key becomes a `tuple` of `(key, value)` pairs (nested
-recursively). Scalar keys are unchanged. Prefer the structured Value API below
-when you need the YAML graph without that key coercion.
+several places (`a is b`). Collection **mapping keys** are coerced so they can
+live in a `dict`: a sequence key becomes a `tuple` of items; a mapping key
+becomes an `ozzyyaml.FrozenMap` (immutable, hashable; entry order does not
+affect equality). Scalar keys are unchanged. Cyclic keys cannot be made
+hashable — `load` raises `OzzyYamlError` for those; use `load_value` below if
+you need the YAML graph with cyclic keys intact.
 
 ## Structured Value API
 

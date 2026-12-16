@@ -3,7 +3,7 @@
 use crate::anchors::{Anchors, Visit};
 use crate::error::Result;
 use crate::options::{EmitOptions, EmitStyle};
-use crate::scalar::{format_float, format_string};
+use crate::scalar::{double_quoted, format_float, format_string};
 use ozzyyaml::Value;
 use std::fmt::Write;
 use std::rc::Rc;
@@ -34,6 +34,10 @@ pub fn to_string_with_options(value: &Value, opts: &EmitOptions) -> Result<Strin
                 .collect::<Vec<_>>()
                 .join("\n"),
         },
+        EmitStyle::Canonical => {
+            // Canonical form always opens with a document start marker.
+            return Ok(format!("---\n{}\n", writer.canonical(value)));
+        }
     };
     Ok(format!("{text}\n"))
 }
@@ -59,15 +63,25 @@ pub fn dump_all_with_options(docs: &[Value], opts: &EmitOptions) -> Result<Strin
     if docs.is_empty() {
         return Ok(String::new());
     }
-    if docs.len() == 1 {
-        return to_string_with_options(&docs[0], opts);
+    // Canonical always uses explicit `---` per document (including a single doc).
+    if opts.style == EmitStyle::Canonical || docs.len() > 1 {
+        let mut out = String::new();
+        for doc in docs {
+            if opts.style == EmitStyle::Canonical {
+                let mut writer = Writer {
+                    anchors: Anchors::scan(doc),
+                };
+                out.push_str("---\n");
+                out.push_str(&writer.canonical(doc));
+                out.push('\n');
+            } else {
+                out.push_str("---\n");
+                out.push_str(&to_string_with_options(doc, opts)?);
+            }
+        }
+        return Ok(out);
     }
-    let mut out = String::new();
-    for doc in docs {
-        out.push_str("---\n");
-        out.push_str(&to_string_with_options(doc, opts)?);
-    }
-    Ok(out)
+    to_string_with_options(&docs[0], opts)
 }
 
 /// Write an anchor declaration (`&name`); the name is written verbatim, so
@@ -192,9 +206,160 @@ enum BlockStep<'a> {
     Continue(Node<'a>),
 }
 
+fn canonical_scalar(value: &Value) -> String {
+    match value {
+        Value::Null => "!!null \"\"".into(),
+        Value::Bool(true) => "!!bool \"true\"".into(),
+        Value::Bool(false) => "!!bool \"false\"".into(),
+        Value::Int(i) => format!("!!int \"{i}\""),
+        Value::Float(f) => format!("!!float \"{}\"", format_float(*f)),
+        Value::String(s) => format!("!!str {}", double_quoted(s)),
+        Value::Sequence(_) | Value::Mapping(_) => {
+            unreachable!("collections use canonical_node")
+        }
+    }
+}
+
 impl Writer {
     fn flow(&mut self, value: &Value) -> String {
         self.flow_node(Node::Borrowed(value), false)
+    }
+
+    /// YAML 1.2-style canonical presentation (explicit tags, flow, `?` keys).
+    fn canonical(&mut self, value: &Value) -> String {
+        self.canonical_node(Node::Borrowed(value))
+    }
+
+    fn canonical_node(&mut self, root: Node<'_>) -> String {
+        // Reuse the flow machine structure but with tagged scalars and `?` keys.
+        enum CanonFrame {
+            Seq {
+                prefix: String,
+                rest: Vec<Rc<Value>>,
+                parts: Vec<String>,
+            },
+            MapKey {
+                prefix: String,
+                rest: Vec<(Rc<Value>, Rc<Value>)>,
+                parts: Vec<String>,
+                waiting_value: Rc<Value>,
+            },
+            MapValue {
+                prefix: String,
+                rest: Vec<(Rc<Value>, Rc<Value>)>,
+                parts: Vec<String>,
+                pending_key: String,
+            },
+        }
+
+        let mut stack: Vec<CanonFrame> = Vec::new();
+        let mut current = Some(root);
+        let mut finished: Option<String> = None;
+
+        loop {
+            if let Some(node) = current.take() {
+                let value = node.value();
+                let prefix = match self.anchors.visit(value) {
+                    Visit::Alias(name) => {
+                        finished = Some(alias(&name));
+                        continue;
+                    }
+                    Visit::Anchor(name) => format!("{} ", anchor_decl(&name)),
+                    Visit::Plain => String::new(),
+                };
+                match value {
+                    Value::Sequence(items) => {
+                        let mut rest: Vec<Rc<Value>> = items.borrow().iter().cloned().collect();
+                        if rest.is_empty() {
+                            finished = Some(format!("{prefix}!!seq []"));
+                            continue;
+                        }
+                        rest.reverse();
+                        let first = rest.pop().expect("non-empty");
+                        stack.push(CanonFrame::Seq {
+                            prefix: format!("{prefix}!!seq"),
+                            rest,
+                            parts: Vec::new(),
+                        });
+                        current = Some(Node::Owned(first));
+                    }
+                    Value::Mapping(entries) => {
+                        let mut rest: Vec<(Rc<Value>, Rc<Value>)> =
+                            entries.borrow().iter().cloned().collect();
+                        if rest.is_empty() {
+                            finished = Some(format!("{prefix}!!map {{}}"));
+                            continue;
+                        }
+                        rest.reverse();
+                        let (k, v) = rest.pop().expect("non-empty");
+                        stack.push(CanonFrame::MapKey {
+                            prefix: format!("{prefix}!!map"),
+                            rest,
+                            parts: Vec::new(),
+                            waiting_value: v,
+                        });
+                        current = Some(Node::Owned(k));
+                    }
+                    other => {
+                        finished = Some(format!("{prefix}{}", canonical_scalar(other)));
+                    }
+                }
+                continue;
+            }
+
+            let part = finished.take().expect("canonical machine invariant");
+            let Some(frame) = stack.pop() else {
+                return part;
+            };
+            match frame {
+                CanonFrame::Seq {
+                    prefix,
+                    mut rest,
+                    mut parts,
+                } => {
+                    parts.push(part);
+                    if let Some(next) = rest.pop() {
+                        stack.push(CanonFrame::Seq { prefix, rest, parts });
+                        current = Some(Node::Owned(next));
+                    } else {
+                        finished = Some(format!("{prefix} [{}]", parts.join(", ")));
+                    }
+                }
+                CanonFrame::MapKey {
+                    prefix,
+                    rest,
+                    parts,
+                    waiting_value,
+                } => {
+                    stack.push(CanonFrame::MapValue {
+                        prefix,
+                        rest,
+                        parts,
+                        pending_key: part,
+                    });
+                    current = Some(Node::Owned(waiting_value));
+                }
+                CanonFrame::MapValue {
+                    prefix,
+                    mut rest,
+                    mut parts,
+                    pending_key,
+                } => {
+                    parts.push(format!("? {pending_key}: {part}"));
+                    if let Some((k, v)) = rest.pop() {
+                        stack.push(CanonFrame::MapKey {
+                            prefix,
+                            rest,
+                            parts,
+                            waiting_value: v,
+                        });
+                        current = Some(Node::Owned(k));
+                    } else {
+                        finished = Some(format!("{prefix} {{{}}}", parts.join(", ")));
+                    }
+                }
+            }
+        }
     }
 
     fn maybe_key_space(text: String, as_key: bool) -> String {

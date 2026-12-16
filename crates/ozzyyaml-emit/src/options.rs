@@ -6,6 +6,10 @@ pub enum EmitStyle {
     Flow,
     /// Block style.
     Block,
+    /// YAML 1.2 canonical form: explicit tags, flow collections, `?` keys,
+    /// double-quoted strings (aligned with the presentation used by tools such
+    /// as PyYAML's `canonical=True` dump).
+    Canonical,
 }
 
 /// Options controlling YAML emission.

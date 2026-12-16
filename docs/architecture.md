@@ -127,8 +127,9 @@ value-level: comments, original tags, and exact source layout are not
 preserved.
 
 **Flow style is the default** (`[1, 2]`, `{k: v}`). Pass block style through
-`EmitOptions` when you want `-` lists and `key:` mappings. One style applies to
-the whole dump.
+`EmitOptions` for `-` lists and `key:` mappings, or canonical style for
+explicit Core tags, flow collections, and `?` keys. One style applies to the
+whole dump.
 
 Shared nodes are detected by **`Rc` identity**. A node reached more than once
 (including through a cycle) is written once with a generated anchor and later
@@ -139,5 +140,6 @@ can also emit Unicode anchor spellings when given them.
 document:
 
 - Several documents: each one, including the first, is prefixed with `---`
-- One document: same text as `to_string` (no `---`)
+- One document: same text as `to_string` (no `---`, except canonical always
+  opens with `---`)
 - No documents: an empty string

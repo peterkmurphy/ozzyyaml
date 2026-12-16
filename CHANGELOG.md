@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-12-16
+
+### Added
+
+- Python `FrozenMap` for mapping-as-key nodes on native `load` / `load_all`
+  (sequence keys remain tuples). Order-insensitive equality; cycles inside a
+  key raise `OzzyYamlError` (use `load_value` to keep cyclic keys).
+- `EmitStyle::Canonical` / Python `style="canonical"`: tagged canonical-style
+  dump (explicit Core tags, flow collections, `?` keys, document `---`).
+
+### Changed
+
+- Mapping keys that used to become a tuple of pairs now become `FrozenMap`, so
+  dump round-trips preserve mapping-vs-sequence key type.
+
 ## [0.3.0] — 2026-11-27
 
 ### Fixed
@@ -66,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release: event parser, Core compose, emit, and Python bindings.
 
+[0.4.0]: https://github.com/peterkmurphy/ozzyyaml/releases/tag/v0.4.0
 [0.3.0]: https://github.com/peterkmurphy/ozzyyaml/releases/tag/v0.3.0
 [0.2.1]: https://github.com/peterkmurphy/ozzyyaml/releases/tag/v0.2.1
 [0.2.0]: https://github.com/peterkmurphy/ozzyyaml/releases/tag/v0.2.0

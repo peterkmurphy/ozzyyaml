@@ -1,6 +1,7 @@
 //! PyO3 extension module for ozzyyaml (`ozzyyaml._native`).
 
 mod convert;
+mod frozen_map;
 mod graph;
 
 use pyo3::create_exception;
@@ -41,8 +42,9 @@ pub(crate) fn parse_style(style: &str) -> PyResult<EmitStyle> {
     match style {
         "flow" => Ok(EmitStyle::Flow),
         "block" => Ok(EmitStyle::Block),
+        "canonical" => Ok(EmitStyle::Canonical),
         other => Err(PyValueError::new_err(format!(
-            "style must be 'flow' or 'block', got {other:?}"
+            "style must be 'flow', 'block', or 'canonical', got {other:?}"
         ))),
     }
 }
@@ -154,6 +156,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     m.add("OzzyYamlError", m.py().get_type::<OzzyYamlError>())?;
     m.add_class::<graph::YamlValue>()?;
+    m.add_class::<frozen_map::FrozenMap>()?;
     m.add_function(wrap_pyfunction!(load, m)?)?;
     m.add_function(wrap_pyfunction!(load_all, m)?)?;
     m.add_function(wrap_pyfunction!(dump, m)?)?;
