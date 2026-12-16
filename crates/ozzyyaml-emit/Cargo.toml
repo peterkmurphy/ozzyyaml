@@ -13,5 +13,5 @@ keywords = ["yaml", "emit", "serialize", "anchors"]
 categories = ["encoding", "parser-implementations"]
 
 [dependencies]
-ozzyyaml = { version = "0.4.0", path = "../ozzyyaml" }
+ozzyyaml = { version = "0.4.1", path = "../ozzyyaml" }
 thiserror = "2"

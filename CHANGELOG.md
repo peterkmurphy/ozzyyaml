@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] — 2026-12-16
+
+### Added
+
+- Canonical **reparse invariant** (`emit_canonical_reparse`) over the valid
+  yaml-test-suite corpus, plus a Python **PyYAML parity gate**
+  (`test_canonical_parity.py`) with a documented divergence allowlist
+  (`canonical_divergences.txt`). CI installs PyYAML as a test-only dependency.
+
+### Fixed
+
+- Canonical double-quoted scalars now wrap at PyYAML’s `best_width=80`
+  (suite cases 6VJK, FBC9).
+- Canonical `idNNN` anchor numbers follow PyYAML’s second-visit pre-pass order
+  (suite cases E76Z, X38W).
+
+### Changed
+
+- Canonical emit uses multiline flow layout and `idNNN` spellings aligned with
+  PyYAML’s `serialize_all(..., canonical=True)` convention.
+
 ## [0.4.0] — 2026-12-16
 
 ### Added
@@ -81,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release: event parser, Core compose, emit, and Python bindings.
 
+[0.4.1]: https://github.com/peterkmurphy/ozzyyaml/releases/tag/v0.4.1
 [0.4.0]: https://github.com/peterkmurphy/ozzyyaml/releases/tag/v0.4.0
 [0.3.0]: https://github.com/peterkmurphy/ozzyyaml/releases/tag/v0.3.0
 [0.2.1]: https://github.com/peterkmurphy/ozzyyaml/releases/tag/v0.2.1
