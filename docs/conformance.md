@@ -44,7 +44,10 @@ round-trip emit, with the caveats below.
 - **Emit** does not preserve comments, tags as written, or source layout —
   only `Value` data equality after dump→load. `EmitStyle::Canonical` is a
   tagged canonical *style* for consumers (for example isityaml’s dump pane),
-  not suite `out.yaml` presentation fidelity.
+  not suite `out.yaml` presentation fidelity. Its layout targets PyYAML’s
+  `canonical=True` convention; the reparse invariant
+  (`emit_canonical_reparse`) and the Python parity gate
+  (`test_canonical_parity.py` + `canonical_divergences.txt`) lock that.
 - **Core only:** `yes` / `no` stay strings; no YAML 1.1 merge keys.
 - **Fuzzing:** `cargo-fuzz` targets for `parse_str` and compose/emit
   round-trip run bounded in CI and longer on a nightly schedule. See

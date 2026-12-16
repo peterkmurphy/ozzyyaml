@@ -16,22 +16,40 @@ pub(crate) enum Visit {
     Alias(String),
 }
 
+/// How generated anchor names are spelled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AnchorNameStyle {
+    /// `a`, `b`, … `z`, `aa`, … (flow/block default).
+    Letters,
+    /// `id001`, `id002`, … (PyYAML-compatible canonical spelling).
+    ///
+    /// IDs are assigned on first emit of a multi-ref node (document order).
+    /// Matching PyYAML's second-visit pre-pass order is a follow-up.
+    IdNumeric,
+}
+
 /// Identity tables for one emission run.
 pub(crate) struct Anchors {
     counts: HashMap<Ident, usize>,
     names: HashMap<Ident, String>,
     next: usize,
+    name_style: AnchorNameStyle,
 }
 
 impl Anchors {
     /// Count how often each node (by address) is reachable from `root`.
     pub(crate) fn scan(root: &Value) -> Self {
+        Self::scan_with_names(root, AnchorNameStyle::Letters)
+    }
+
+    pub(crate) fn scan_with_names(root: &Value, name_style: AnchorNameStyle) -> Self {
         let mut counts = HashMap::new();
         count(root, &mut counts);
         Self {
             counts,
             names: HashMap::new(),
             next: 0,
+            name_style,
         }
     }
 
@@ -44,7 +62,10 @@ impl Anchors {
             return Visit::Alias(name.clone());
         }
         if self.counts.get(&id).copied().unwrap_or(0) > 1 {
-            let name = generated_name(self.next);
+            let name = match self.name_style {
+                AnchorNameStyle::Letters => generated_name(self.next),
+                AnchorNameStyle::IdNumeric => format!("id{:03}", self.next + 1),
+            };
             self.next += 1;
             self.names.insert(id, name.clone());
             return Visit::Anchor(name);

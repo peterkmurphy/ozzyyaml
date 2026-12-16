@@ -28,7 +28,6 @@ impl FrozenMap {
         pairs.sort_by(|a, b| cmp_frozen(a.0.bind(py), b.0.bind(py)));
         Ok(Self { pairs })
     }
-
 }
 
 #[pymethods]
@@ -111,15 +110,14 @@ impl FrozenMap {
         };
         let other = other_map.get();
         let eq = self.pairs.len() == other.pairs.len()
-            && self
-                .pairs
-                .iter()
-                .zip(other.pairs.iter())
-                .try_fold(true, |acc, ((ak, av), (bk, bv))| {
+            && self.pairs.iter().zip(other.pairs.iter()).try_fold(
+                true,
+                |acc, ((ak, av), (bk, bv))| {
                     Ok::<_, PyErr>(
                         acc && ak.bind(py).eq(bk.bind(py))? && av.bind(py).eq(bv.bind(py))?,
                     )
-                })?;
+                },
+            )?;
         let result = match op {
             CompareOp::Eq => eq,
             CompareOp::Ne => !eq,

@@ -1,0 +1,102 @@
+# <SUITE-ID>  <category>  <one-line reason>
+#
+# PyYAML canonical is the convention reference (YAML 1.2.2 defines no canonical form).
+#
+# Category definitions:
+#
+# schema-timestamp / schema-bool-11 / schema-int-11 / schema-float-11 /
+# schema-set-11 / schema-omap-11 / schema-binary
+#   Core-schema vs YAML 1.1 / optional-type resolver differences (not emit bugs).
+#
+# schema-local-tag
+#   Local (`!foo`), handle-prefix (`!e!foo`), and verbatim (`!<tag:…>`) tags.
+#   PyYAML's composer preserves those tag strings on serialize; ozzyyaml Core
+#   compose resolves only standard Core tags and emits !!str / !!map / !!seq.
+#   Each entry names the specific non-Core tag(s) in the case.
+#
+# pyyaml-reject
+#   Valid yaml-test-suite cases that PyYAML/libyaml cannot compose. Cause class:
+#   PyYAML's YAML 1.1-era libyaml scanner/parser/composer rejects constructs that
+#   are legal in YAML 1.2.2 (tabs as indentation, Unicode anchors, empty keys,
+#   multiline flow keys, anchor redefinition, certain document-marker edges).
+#   Each entry names the specific limitation that rejects it. ozzyyaml composes
+#   these successfully. Not a harness bug: compose_all raises under both default
+#   and BaseLoader.
+#
+# pyyaml-compose
+#   PyYAML composes but disagrees with yaml-test-suite / YAML 1.2 events; ozzy
+#   matches the suite.
+#
+# emit-wrap
+#   Known emit gap: PyYAML wraps long double-quoted scalars at best_width 80.
+#   Tracked for a follow-up fix; not a schema divergence.
+#
+# emit-anchor-order
+#   Known emit gap: PyYAML assigns idNNN on the second pre-pass visit; ozzyyaml
+#   currently assigns on first emit. Tracked for a follow-up fix.
+#
+2JQS  pyyaml-reject  block empty-key entries starting with colon (`: a`)
+2SXE  pyyaml-reject  anchor immediately followed by colon in compact mapping (`&a: key`)
+2XXW  schema-set-11  PyYAML !!set; Core composes/emits as !!map
+3GZX  pyyaml-reject  anchor redefinition (YAML 1.2.2 allows; PyYAML ComposerError duplicate anchor)
+565N  schema-binary  PyYAML !!binary; Core keeps !!str
+58MP  pyyaml-reject  flow value that is colon-leading plain (`{x: :x}`)
+5MUD  pyyaml-reject  multiline flow key with newline before `:bar` (PyYAML wants comma/})
+5T43  pyyaml-reject  double-colon after quoted flow key (`"key"::value`)
+5TYM  schema-local-tag  local tag via %TAG !m! !my- → !m!light; PyYAML emits !my-light, Core !!str
+652Z  pyyaml-compose  suite event =VAL :?foo; PyYAML treats ?foo as explicit-key foo
+6BCT  pyyaml-reject  tab after mapping colon (libyaml rejects TAB as token start)
+6CA3  pyyaml-reject  leading tab before flow sequence (libyaml rejects TAB as token start)
+6CK3  schema-local-tag  local !local and %TAG !e! verbatim !e!tag%21; PyYAML keeps tags, Core !!str
+6HB6  pyyaml-reject  tab inside block-scalar content line (libyaml rejects TAB as token start)
+6M2F  pyyaml-reject  explicit-key pair then value-only `: *a` (empty-key / compact form)
+6VJK  emit-wrap  PyYAML wraps long double-quoted scalars at best_width 80; ozzyyaml emits one line
+6WLZ  schema-local-tag  private !foo then global %TAG ! … !foo; PyYAML !<tag:…> / !foo, Core !!str
+7FWL  schema-local-tag  verbatim !<tag:yaml.org,2002:str> key and !<!bar> value; Core strips to !!str
+7Z25  pyyaml-reject  bare block mapping after `...` without new `---` (doc-start required by libyaml)
+8XYN  pyyaml-reject  Unicode emoji anchor name (libyaml allows only ASCII alnum in anchors)
+9SA2  pyyaml-reject  multiline double-quoted flow key (newline inside quoted key)
+9WXW  schema-local-tag  private !foo and global %TAG ! … !foo across docs; PyYAML keeps tags, Core !!str
+A2M4  pyyaml-reject  tab after sequence dash under explicit key (libyaml rejects TAB as token start)
+C4HZ  schema-local-tag  %TAG ! tag:clarkevans.com… !shape / !circle; PyYAML !<tag:…>, Core !!map/!!seq
+CC74  schema-local-tag  %TAG !e! … !e!foo; PyYAML !<tag:example.com…>, Core !!str
+CFD4  pyyaml-reject  flow sequence entry that is empty-key (`[ : empty key ]`)
+CUP7  schema-local-tag  local !local on anchored scalar; PyYAML keeps !local, Core !!str
+DBG4  pyyaml-reject  colon-leading plain scalars inside flow (`::vector`)
+DC7X  pyyaml-reject  trailing/embedded tabs after scalars (libyaml rejects TAB as token start)
+DK3J  pyyaml-reject  folded scalar whose `#` line is content, not comment (libyaml ends doc early)
+E76Z  emit-anchor-order  PyYAML assigns idNNN on second pre-pass visit; ozzyyaml assigns on first emit
+FBC9  emit-wrap  PyYAML wraps long double-quoted scalars at best_width 80; ozzyyaml emits one line
+FP8R  pyyaml-reject  folded scalar after `---` with no indent (libyaml ends doc early)
+FRK4  pyyaml-reject  flow mapping with empty key (`? foo :` / `: bar`)
+HS5T  pyyaml-reject  tab-indented plain line (libyaml rejects TAB as token start)
+HWV9  pyyaml-reject  stream that is only document-end `...`
+J3BT  pyyaml-reject  tab after mapping colon before block scalar (libyaml rejects TAB as token start)
+J7PZ  schema-omap-11  PyYAML !!omap; Core composes/emits as !!seq
+JR7V  pyyaml-reject  question-mark inside flow scalars / keys (`a?string`, `key?`)
+K3WX  pyyaml-reject  comment between flow key and colon (`"foo" # comment` / `:bar`)
+K54U  pyyaml-reject  tab after document-start marker (libyaml rejects TAB as token start)
+M5C3  schema-local-tag  local !foo on folded scalar; PyYAML keeps !foo, Core !!str
+M5DY  schema-timestamp  PyYAML !!timestamp; Core keeps !!str
+M7A3  pyyaml-reject  bare document then `...` then literal whose first line looks like a directive
+NB6Z  pyyaml-reject  tab-only line inside block mapping value (libyaml rejects TAB as token start)
+NHX8  pyyaml-reject  lone empty-key colon as whole document
+NJ66  pyyaml-reject  multiline plain flow key (newline before `: value`)
+NKF9  pyyaml-reject  empty-key entries (`: empty key` / `{ : }`) in block and flow
+P76L  schema-local-tag  %TAG !! retargeted so !!int is non-Core; PyYAML !<tag:example.com…>, Core !!str
+PW8X  pyyaml-reject  anchor redefinition across sequence entries (PyYAML ComposerError duplicate anchor)
+Q5MG  pyyaml-reject  leading tab before flow mapping (libyaml rejects TAB as token start)
+QT73  pyyaml-reject  comment then document-end `...` with no document node
+RZT7  schema-timestamp  PyYAML !!timestamp; Core keeps !!str
+S3PD  pyyaml-reject  empty-key line (`: # Both empty`) after plain key
+U9NS  schema-int-11  PyYAML YAML-1.1 int form; Core keeps !!str
+UGM3  schema-timestamp  PyYAML !!timestamp; Core keeps !!str
+UT92  pyyaml-reject  multiline plain flow key spanning `% : 20`
+UV7Q  pyyaml-reject  tab-indented continuation under sequence (libyaml rejects TAB as token start)
+W4TN  pyyaml-reject  literal content line `%!PS-Adobe-2.0` mistaken for a directive
+W5VH  pyyaml-reject  anchor name with colon and punctuation (libyaml ASCII-alnum anchors only)
+WZ62  pyyaml-reject  flow mapping with tagged empty key (`!!str : bar`)
+X38W  emit-anchor-order  PyYAML assigns idNNN on second pre-pass visit; ozzyyaml assigns on first emit
+Y2GN  pyyaml-compose  suite event &an:chor :value; PyYAML stops anchor at colon (1.1-ish)
+Z67P  schema-local-tag  local !foo on folded scalar (compact); PyYAML keeps !foo, Core !!str
+Z9M4  schema-local-tag  %TAG !e! … sequence of !e!foo; PyYAML !<tag:…>, Core !!str

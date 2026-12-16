@@ -43,7 +43,8 @@ jobs:
         run: |
           python -m venv .venv
           . .venv/bin/activate
-          pip install dist/*.whl pytest
+          # pyyaml is test-only: reference for canonical dump convention.
+          pip install dist/*.whl pytest pyyaml
           # Leave python/ so the source package does not shadow the wheel.
           cd "$RUNNER_TEMP"
           pytest "$GITHUB_WORKSPACE/python/tests" -q

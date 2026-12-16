@@ -71,6 +71,11 @@ text.
 
 Supported dump styles are `"flow"` (default), `"block"`, and `"canonical"`
 (explicit Core tags, flow collections, `?` keys, and a leading `---`).
+Canonical form follows PyYAML's `serialize_all(..., canonical=True)`
+convention (YAML 1.2.2 defines no canonical form). Divergences that are
+Core-schema vs YAML 1.1 resolver differences are listed in
+`python/tests/canonical_divergences.txt` and checked by
+`test_canonical_parity.py`.
 
 Optional limit keyword arguments on `load` / `load_all` (and the Value
 variants below) map to the Rust `Limits` fields: `max_anchors`,
