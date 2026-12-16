@@ -21,10 +21,8 @@ pub(crate) enum Visit {
 pub(crate) enum AnchorNameStyle {
     /// `a`, `b`, … `z`, `aa`, … (flow/block default).
     Letters,
-    /// `id001`, `id002`, … (PyYAML-compatible canonical spelling).
-    ///
-    /// IDs are assigned on first emit of a multi-ref node (document order).
-    /// Matching PyYAML's second-visit pre-pass order is a follow-up.
+    /// `id001`, `id002`, … (PyYAML-compatible canonical; IDs assigned on the
+    /// second depth-first pre-pass visit, matching PyYAML's Serializer).
     IdNumeric,
 }
 
@@ -32,6 +30,8 @@ pub(crate) enum AnchorNameStyle {
 pub(crate) struct Anchors {
     counts: HashMap<Ident, usize>,
     names: HashMap<Ident, String>,
+    /// Nodes already emitted (for alias vs first definition).
+    seen_emit: HashMap<Ident, ()>,
     next: usize,
     name_style: AnchorNameStyle,
 }
@@ -45,10 +45,19 @@ impl Anchors {
     pub(crate) fn scan_with_names(root: &Value, name_style: AnchorNameStyle) -> Self {
         let mut counts = HashMap::new();
         count(root, &mut counts);
+        let mut names = HashMap::new();
+        let mut next = 0;
+        // PyYAML Serializer.anchor_node assigns `idNNN` on the *second*
+        // depth-first encounter (key then value per mapping pair). Match that
+        // order for canonical dumps so alias numbers line up.
+        if name_style == AnchorNameStyle::IdNumeric {
+            assign_ids_pyyaml(root, &mut names, &mut next);
+        }
         Self {
             counts,
-            names: HashMap::new(),
-            next: 0,
+            names,
+            seen_emit: HashMap::new(),
+            next,
             name_style,
         }
     }
@@ -58,19 +67,72 @@ impl Anchors {
     /// that cycles resolve to aliases.
     pub(crate) fn visit(&mut self, value: &Value) -> Visit {
         let id: Ident = value;
-        if let Some(name) = self.names.get(&id) {
-            return Visit::Alias(name.clone());
+        match self.name_style {
+            AnchorNameStyle::IdNumeric => {
+                if let Some(name) = self.names.get(&id) {
+                    if self.seen_emit.contains_key(&id) {
+                        return Visit::Alias(name.clone());
+                    }
+                    self.seen_emit.insert(id, ());
+                    return Visit::Anchor(name.clone());
+                }
+                Visit::Plain
+            }
+            AnchorNameStyle::Letters => {
+                if let Some(name) = self.names.get(&id) {
+                    return Visit::Alias(name.clone());
+                }
+                if self.counts.get(&id).copied().unwrap_or(0) > 1 {
+                    let name = generated_name(self.next);
+                    self.next += 1;
+                    self.names.insert(id, name.clone());
+                    return Visit::Anchor(name);
+                }
+                Visit::Plain
+            }
         }
-        if self.counts.get(&id).copied().unwrap_or(0) > 1 {
-            let name = match self.name_style {
-                AnchorNameStyle::Letters => generated_name(self.next),
-                AnchorNameStyle::IdNumeric => format!("id{:03}", self.next + 1),
-            };
-            self.next += 1;
-            self.names.insert(id, name.clone());
-            return Visit::Anchor(name);
+    }
+}
+
+/// Mirror PyYAML's `Serializer.anchor_node`: first encounter records `None`,
+/// second encounter assigns the next `idNNN`. Children are walked only on the
+/// first encounter (key then value for each mapping pair).
+fn assign_ids_pyyaml(root: &Value, names: &mut HashMap<Ident, String>, next: &mut usize) {
+    // None = seen once (pending); Some(name) = assigned on second visit.
+    let mut pending: HashMap<Ident, Option<String>> = HashMap::new();
+    anchor_node(root, &mut pending, names, next);
+}
+
+fn anchor_node(
+    value: &Value,
+    pending: &mut HashMap<Ident, Option<String>>,
+    names: &mut HashMap<Ident, String>,
+    next: &mut usize,
+) {
+    let id: Ident = value;
+    if let Some(slot) = pending.get_mut(&id) {
+        if slot.is_none() {
+            *next += 1;
+            let name = format!("id{:03}", *next);
+            *slot = Some(name.clone());
+            names.insert(id, name);
         }
-        Visit::Plain
+        return;
+    }
+    pending.insert(id, None);
+    match value {
+        Value::Sequence(items) => {
+            for item in items.borrow().iter() {
+                anchor_node(item, pending, names, next);
+            }
+        }
+        Value::Mapping(entries) => {
+            for (k, v) in entries.borrow().iter() {
+                anchor_node(k, pending, names, next);
+                anchor_node(v, pending, names, next);
+            }
+        }
+        _ => {}
     }
 }
 

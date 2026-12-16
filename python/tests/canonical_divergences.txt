@@ -27,10 +27,6 @@
 #   PyYAML composes but disagrees with yaml-test-suite / YAML 1.2 events; ozzy
 #   matches the suite.
 #
-# emit-anchor-order
-#   Known emit gap: PyYAML assigns idNNN on the second pre-pass visit; ozzyyaml
-#   currently assigns on first emit. Tracked for a follow-up fix.
-#
 2JQS  pyyaml-reject  block empty-key entries starting with colon (`: a`)
 2SXE  pyyaml-reject  anchor immediately followed by colon in compact mapping (`&a: key`)
 2XXW  schema-set-11  PyYAML !!set; Core composes/emits as !!map
@@ -60,7 +56,6 @@ CUP7  schema-local-tag  local !local on anchored scalar; PyYAML keeps !local, Co
 DBG4  pyyaml-reject  colon-leading plain scalars inside flow (`::vector`)
 DC7X  pyyaml-reject  trailing/embedded tabs after scalars (libyaml rejects TAB as token start)
 DK3J  pyyaml-reject  folded scalar whose `#` line is content, not comment (libyaml ends doc early)
-E76Z  emit-anchor-order  PyYAML assigns idNNN on second pre-pass visit; ozzyyaml assigns on first emit
 FP8R  pyyaml-reject  folded scalar after `---` with no indent (libyaml ends doc early)
 FRK4  pyyaml-reject  flow mapping with empty key (`? foo :` / `: bar`)
 HS5T  pyyaml-reject  tab-indented plain line (libyaml rejects TAB as token start)
@@ -90,7 +85,6 @@ UV7Q  pyyaml-reject  tab-indented continuation under sequence (libyaml rejects T
 W4TN  pyyaml-reject  literal content line `%!PS-Adobe-2.0` mistaken for a directive
 W5VH  pyyaml-reject  anchor name with colon and punctuation (libyaml ASCII-alnum anchors only)
 WZ62  pyyaml-reject  flow mapping with tagged empty key (`!!str : bar`)
-X38W  emit-anchor-order  PyYAML assigns idNNN on second pre-pass visit; ozzyyaml assigns on first emit
 Y2GN  pyyaml-compose  suite event &an:chor :value; PyYAML stops anchor at colon (1.1-ish)
 Z67P  schema-local-tag  local !foo on folded scalar (compact); PyYAML keeps !foo, Core !!str
 Z9M4  schema-local-tag  %TAG !e! … sequence of !e!foo; PyYAML !<tag:…>, Core !!str
